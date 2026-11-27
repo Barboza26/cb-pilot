@@ -8,6 +8,11 @@
   const root = $("#pilot"); if (!root) return;
   const T = (es, en) => (A.lang === "en" ? en : es);
   const K = { chats: "cbpilot-chats", tasks: "cbpilot-tasks", pass: "cbpilot-pass", current: "cbpilot-current" };
+  // Cada cuenta tiene su propio historial en el dispositivo; sin sesión se usa el historial de invitado.
+  // Al cerrar sesión, los chats de la cuenta dejan de verse (vuelven al iniciar sesión otra vez).
+  const keysFor = uid => ({ chats: uid ? "cbpilot-chats-u-" + uid : "cbpilot-chats", tasks: uid ? "cbpilot-tasks-u-" + uid : "cbpilot-tasks" });
+  let owner = null; try { owner = JSON.parse(localStorage.getItem("cbpilot-owner")) || null; } catch {}
+  Object.assign(K, keysFor(owner));
   const ICO = {
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
     regen: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
@@ -96,6 +101,18 @@
   let chats = (Array.isArray(read(K.chats, [])) ? read(K.chats, []) : []).filter(c => c && c.id && Array.isArray(c.messages));
   let tasks = (Array.isArray(read(K.tasks, [])) ? read(K.tasks, []) : []).filter(t => t && t.id && t.prompt);
   let current = read(K.current, null), pass = read(K.pass, null);
+  function switchOwner(uid) {
+    if (uid === owner) return;
+    running.forEach(c => c.abort()); running.clear();
+    const next = keysFor(uid);
+    // La primera vez que una cuenta entra en este dispositivo, se queda con los chats que había sin sesión.
+    if (uid && localStorage.getItem(next.chats) === null) { write(next.chats, chats); write(next.tasks, tasks); write(keysFor(null).chats, []); write(keysFor(null).tasks, []); }
+    owner = uid; write("cbpilot-owner", uid); Object.assign(K, next);
+    chats = (Array.isArray(read(K.chats, [])) ? read(K.chats, []) : []).filter(c => c && c.id && Array.isArray(c.messages));
+    tasks = (Array.isArray(read(K.tasks, [])) ? read(K.tasks, []) : []).filter(t => t && t.id && t.prompt);
+    current = null; write(K.current, null);
+    renderList(); renderThread(); if (typeof paintTasks === "function") paintTasks();
+  }
   let info = null, view = "chat", query = "";
   let checkoutBusy = false;
   const running = new Map(); // id de chat o tarea → AbortController
@@ -336,6 +353,7 @@
     try { info = await post("/api/pilot/status", { pass }); if (pass && !info.passValid) { pass = null; write(K.pass, null); } }
     catch (e) { info = null; if (e.code === "offline") offline = e.message; }
     user = info?.user || null;
+    if (info) switchOwner(user?.id || null); // solo con respuesta del servidor (sin conexión no se cambia de historial)
     if (syncOn()) pullChats();
     renderAcct(); renderPlan();
     if (info?.requireAccount && !user && !(panel.open && panelKind === "welcome")) openAuth("register", true); $("#pl-model").textContent = info ? info.label : "CB Pilot";
@@ -1020,7 +1038,7 @@
     btn.disabled = true;
     try {
       const r = await post(reg ? "/api/account/register" : "/api/account/login", body);
-      user = r.user; authForced = false; $("#pl-auth").close(); if (syncOn()) pullChats(true);
+      user = r.user; authForced = false; $("#pl-auth").close(); lastPull = 0; // refreshStatus cambia al historial de la cuenta y la sincroniza
       await refreshStatus(); renderThread();
       note(reg ? T(`¡Bienvenido, ${firstName()}! Su cuenta está lista.`, `Welcome, ${firstName()}! Your account is ready.`) : T(`¡Hola de nuevo, ${firstName()}!`, `Welcome back, ${firstName()}!`), true);
     } catch (err) { box.innerHTML = `<p class="form-msg" role="alert">${esc(err.message)}</p>`; btn.disabled = false; }
