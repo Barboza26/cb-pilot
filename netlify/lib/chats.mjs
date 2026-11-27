@@ -1,4 +1,4 @@
-// Chats guardados en la cuenta (opcional): solo si la persona activa «Guardar mis chats en mi cuenta».
+// Chats guardados en la cuenta: encendido por defecto; la persona puede apagar «Guardar mis chats en mi cuenta».
 // Cada chat se guarda cifrado (AES-256-GCM con la clave del servidor) en Netlify Blobs, separado por cuenta.
 // Los archivos adjuntos NO se guardan: solo el texto de la conversación y el nombre de los archivos.
 import { getJSON, putJSON, listKeys, del } from "./db.mjs";
@@ -10,7 +10,7 @@ const cleanId = id => { const s = str(id, 40); if (!/^[\w-]{4,40}$/.test(s)) fai
 
 function requireSync(u) {
   if (!u) fail(401, "no_session", "Inicie sesión.");
-  if (!u.syncChats) fail(403, "sync_off", "Active «Guardar mis chats en mi cuenta» en Configuración.");
+  if (u.syncChats === false) fail(403, "sync_off", "Active «Guardar mis chats en mi cuenta» en Configuración.");
 }
 /** Deja solo lo que hace falta para volver a mostrar el chat (sin fotos ni datos de archivos). */
 function clean(c) {

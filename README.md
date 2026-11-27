@@ -145,7 +145,7 @@ servicio. El plan gratis se pausa al llegar a su parte del tope base. El panel m
 Siempre busca primero la versión nueva, así que las actualizaciones llegan de inmediato. La API nunca se guarda.
 
 ## Chats en todos los dispositivos
-Opción «Guardar mis chats en mi cuenta» (Configuración). Los chats se guardan cifrados en Netlify Blobs (almacén
+Opción «Guardar mis chats en mi cuenta» (Configuración), encendida por defecto. Los chats se guardan cifrados en Netlify Blobs (almacén
 `chats`), sin fotos ni archivos; al desactivarla o eliminar la cuenta se borran. No necesita configuración.
 
 ## Recuperar contraseña por correo

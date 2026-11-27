@@ -22,8 +22,10 @@ before(async () => {
   beto = (await call("POST", "/api/account/register", { name: "Beto", email: "beto@chats.test", password: "clave-beto-123" })).cookie;
 });
 
-test("sin activar la opción no se guarda nada", async () => {
+test("viene encendido; si la persona lo apaga, no se guarda nada", async () => {
   assert.equal((await call("GET", "/api/chats")).data.error, "no_session");
+  assert.equal((await call("GET", "/api/account/me", undefined, { cookie: ana })).data.user.syncChats, true);
+  await call("POST", "/api/account/profile", { syncChats: false }, { cookie: ana });
   assert.equal((await call("GET", "/api/chats", undefined, { cookie: ana })).data.error, "sync_off");
   assert.equal((await call("POST", "/api/chats/save", { chats: [chat("aaaa1", 10, "hola")] }, { cookie: ana })).data.error, "sync_off");
 });

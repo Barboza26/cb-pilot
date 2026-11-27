@@ -118,7 +118,7 @@
   const running = new Map(); // id de chat o tarea → AbortController
   const saveChats = () => { chats.sort((a, b) => (b.updated || 0) - (a.updated || 0)); chats = chats.slice(0, 80); write(K.chats, chats); write(K.current, current); syncSoon(); };
 
-  // ---------------- Chats en la cuenta (opcional: «Guardar mis chats en mi cuenta») ----------------
+  // ---------------- Chats en la cuenta («Guardar mis chats en mi cuenta»: encendido salvo que se apague) ----------------
   // Con la opción activa, los chats se suben cifrados a la cuenta y se bajan en los otros dispositivos.
   // Gana la versión más reciente de cada chat. Sin la opción, todo queda solo en este dispositivo.
   const syncOn = () => !!(user && user.syncChats);

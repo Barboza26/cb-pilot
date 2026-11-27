@@ -12,7 +12,7 @@ const normEmail = e => str(e, 160).toLowerCase();
 /** Plan vigente de la cuenta ("gratis" si no tiene o ya venció). */
 export const activePlan = u => (u && PAID.includes(u.plan) && u.planExpiresAt && Date.parse(u.planExpiresAt) > Date.now() ? u.plan : "gratis");
 /** Lo que se puede mostrar del usuario (nunca el hash ni datos internos). */
-export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, plan: activePlan(u), planExpiresAt: activePlan(u) === "gratis" ? null : u.planExpiresAt, createdAt: u.createdAt, syncChats: !!u.syncChats };
+export const publicUser = u => u && { id: u.id, name: u.name, email: u.email, plan: activePlan(u), planExpiresAt: activePlan(u) === "gratis" ? null : u.planExpiresAt, createdAt: u.createdAt, syncChats: u.syncChats !== false }; // encendido salvo que la persona lo apague
 
 async function cookieFor(u) {
   const t = await sign({ k: "user", sub: u.id, v: u.sessionVersion, exp: Date.now() + TTL });
