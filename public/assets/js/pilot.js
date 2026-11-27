@@ -20,7 +20,9 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
-    more: '<path d="M6 9l6 6 6-6"/>'
+    more: '<path d="M6 9l6 6 6-6"/>',
+    speak: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+    down: '<path d="M12 5v14M5 12l7 7 7-7"/>'
   };
   const icon = (k, s = 15) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
   // Pilo, la lapa copiloto: el emblema oficial (assets/img/pilo-emblema.svg). Las poses animadas llegan en la Fase 3.
@@ -65,6 +67,21 @@
   // Las poses se precargan cuando el navegador está libre (no en modo Ahorro, para no gastar datos).
   function preloadPoses() { if (document.documentElement.hasAttribute("data-ahorro")) return; POSES.forEach(p => { const i = new Image(); i.decoding = "async"; i.src = poseSrc(p); }); }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  // Leer en voz alta (voz del sistema, sin costo): el mismo botón lo detiene.
+  let speaking = null;
+  function speak(text, btn) {
+    const synth = window.speechSynthesis; if (!synth) return;
+    if (speaking === btn) { synth.cancel(); speaking = null; btn.classList.remove("is-on"); return; }
+    synth.cancel(); document.querySelectorAll("[data-act=speak].is-on").forEach(x => x.classList.remove("is-on"));
+    const clean = String(text).replace(/```[\s\S]*?```/g, " (bloque de código) ").replace(/[#*_`>|]/g, " ").replace(/\[(.*?)\]\(.*?\)/g, "$1").replace(/\s+/g, " ").trim().slice(0, 6000);
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = A.lang === "en" ? "en-US" : "es-CR";
+    const v = synth.getVoices().find(x => x.lang?.toLowerCase().startsWith(A.lang === "en" ? "en" : "es"));
+    if (v) u.voice = v;
+    u.onend = u.onerror = () => { if (speaking === btn) { speaking = null; btn.classList.remove("is-on"); } };
+    speaking = btn; btn.classList.add("is-on"); synth.speak(u);
+  }
 
   // ---------------- Almacenamiento local ----------------
   const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
@@ -453,6 +470,7 @@
     if (!live) {
       const b = (act, ic, label, extra = "") => `<button type="button" data-act="${act}"${extra}>${icon(ic)}<span>${label}</span></button>`;
       if (m.content) tools += b("copy", "copy", T("Copiar", "Copy"));
+      if (m.content && "speechSynthesis" in window) tools += b("speak", "speak", T("Escuchar", "Listen"));
       if (m.error && ["quota", "free_paused"].includes(m.error)) tools += b("plans", "pin", T("Ver planes", "See plans"));
       if (isLast) tools += b("regen", "regen", m.error ? T("Reintentar", "Retry") : T("Regenerar", "Regenerate"));
       if (isLast && m.content && !m.error && (m.stop === "max_tokens" || m.stop === null)) tools += b("continue", "more", T("Continuar", "Continue"));
@@ -478,7 +496,9 @@
     btn.innerHTML = icon(busy ? "stop" : "send", 20);
     btn.setAttribute("aria-label", busy ? T("Detener", "Stop") : T("Enviar", "Send"));
   }
-  const grow = () => { const t = $("#pl-input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 220) + "px"; };
+  const grow = () => { const t = $("#pl-input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 220) + "px"; placeToBottom(); };
+  const placeToBottom = () => { const v = $("#pl-chat"), sc = $("#pl-scroll"); if (v && sc) v.style.setProperty("--compH", (v.clientHeight - sc.offsetTop - sc.clientHeight) + "px"); };
+  addEventListener("resize", () => placeToBottom());
   function note(text, ok = false) {
     const box = $("#pl-thread"); const p = document.createElement("p");
     p.className = "form-msg" + (ok ? " ok" : ""); p.setAttribute("role", "status"); p.textContent = text;
@@ -571,11 +591,14 @@
     if (!info) { box.innerHTML = `<small>${esc(offline || T("Conectando…", "Connecting…"))}</small>`; return; }
     const pct = info.perDay ? Math.min(100, Math.round(info.usedToday / info.perDay * 100)) : 0;
     const mpct = info.perMonth ? Math.min(100, Math.round(info.usedMonth / info.perMonth * 100)) : null;
-    box.innerHTML = `<div class="pl-plan-row"><span class="pl-badge ${info.plan}">${T("Plan", "Plan")} ${esc(planName(info.plan))}</span><small>${esc(info.label)}</small></div>
-      ${fuelGauge(100 - pct)}
-      <small>${pct >= 100 ? T("Sin combustible: se recarga a medianoche ⛽", "Out of fuel: refills at midnight ⛽") : mpct !== null ? T(`Uso del mes: ${mpct} %`, `Monthly usage: ${mpct}%`) : T("Se recarga todos los días a medianoche ⛽", "Refills every day at midnight ⛽")}</small>
+    const left = 100 - pct, low = left <= 20;
+    const cta = info.plan === "gratis" ? T("Mejorar", "Upgrade") : daysLeft() !== null && daysLeft() <= 5 ? T("Renovar", "Renew") : T("Mi plan", "My plan");
+    box.innerHTML = `<button type="button" class="pl-fuelrow${low ? " is-low" : ""}" data-open-cabina title="${T("Combustible de hoy: ver la Cabina de mando", "Today's fuel: open the Cockpit")}">
+        <span class="pl-fr-top"><span class="pl-badge ${info.plan}">${esc(planName(info.plan))}</span><span class="pl-fr-txt">⛽ <b>${left} %</b> ${T("hoy", "today")}</span></span>
+        <span class="pl-fr-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}" aria-label="${T("Combustible de hoy", "Today's fuel")}"><i style="width:${left}%"></i></span>
+      </button>
       ${expiryHTML()}
-      <button type="button" class="pl-upgrade" data-act="plans">${info.plan === "gratis" ? T("✦ Mejorar plan", "✦ Upgrade plan") : daysLeft() !== null && daysLeft() <= 5 ? T("Renovar plan", "Renew plan") : T("Ver mi plan", "View my plan")}</button>`;
+      <button type="button" class="pl-upgrade" data-act="plans">${info.plan === "gratis" ? "✦ " : ""}${cta}</button>`;
     hint(); expiryNote();
   }
   const crc = n => "₡" + Number(n).toLocaleString(A.lang === "en" ? "en-US" : "es-CR");
@@ -625,11 +648,31 @@
     renderList();
   }
   const side = $("#pl-side"), scrim = $("#pl-scrim");
-  function openSide() { root.classList.remove("side-closed"); side.inert = false; side.classList.add("is-open"); scrim.hidden = !matchMedia("(max-width:900px)").matches; $("#pl-side-open").setAttribute("aria-expanded", "true"); $("#pl-side-close").focus(); }
-  function closeSide() { root.classList.add("side-closed"); side.classList.remove("is-open"); side.inert = true; scrim.hidden = true; $("#pl-side-open").setAttribute("aria-expanded", "false"); }
-  closeSide();
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && side.classList.contains("is-open") && !document.querySelector("dialog[open]")) { closeSide(); $("#pl-side-open").focus(); } });
-  matchMedia("(max-width:900px)").addEventListener("change", closeSide);
+  // Panel lateral: en celular y tablet se desliza encima del chat; en computadora empuja el chat con una transición suave
+  // y recuerda si se dejó abierto o cerrado.
+  const isMobile = () => matchMedia("(max-width:900px)").matches;
+  const SIDE_K = "cbpilot-panel";
+  function openSide(user = true) {
+    root.classList.remove("side-closed"); side.inert = false; side.classList.add("is-open");
+    scrim.classList.toggle("is-on", isMobile());
+    $("#pl-side-open").setAttribute("aria-expanded", "true");
+    if (!isMobile() && user) write(SIDE_K, "open");
+    if (user) setTimeout(() => $("#pl-side-close").focus({ preventScroll: true }), 50);
+  }
+  function closeSide(user) {
+    // En computadora, abrir un chat o una sección no cierra el panel: solo el botón lo cierra.
+    if (!isMobile() && user !== true && side.classList.contains("is-open")) return;
+    root.classList.add("side-closed"); side.classList.remove("is-open"); side.inert = true; scrim.classList.remove("is-on");
+    $("#pl-side-open").setAttribute("aria-expanded", "false");
+    if (!isMobile() && user === true) write(SIDE_K, "closed");
+  }
+  if (!isMobile() && read(SIDE_K, "open") === "open") openSide(false); else closeSide(true);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && isMobile() && side.classList.contains("is-open") && !document.querySelector("dialog[open]")) { closeSide(true); $("#pl-side-open").focus(); }
+    // Atajo como en ChatGPT: Ctrl/Cmd + Shift + S abre o cierra el panel
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); side.classList.contains("is-open") ? closeSide(true) : openSide(); }
+  });
+  matchMedia("(max-width:900px)").addEventListener("change", () => { if (!isMobile() && read(SIDE_K, "open") === "open") openSide(false); else { root.classList.add("side-closed"); side.classList.remove("is-open"); side.inert = true; scrim.classList.remove("is-on"); } });
 
   // ---------------- Caja de texto: modo, asistente, adjuntos y voz ----------------
   const settings = { style: read("cbpilot-style", "rapido") === "detallado" ? "detallado" : "rapido", assistant: "general", habla: ["tico", "neutro", "formal"].includes(read("cbpilot-habla", "tico")) ? read("cbpilot-habla", "tico") : "tico" };
@@ -1028,15 +1071,21 @@
   $("#pl-new").addEventListener("click", () => { const c = chatById(current); if (!c || c.messages.length) newChat(); settings.assistant = "general"; syncPickers(); setView("chat"); closeSide(); $("#pl-input").focus(); });
   $("#pl-search").addEventListener("input", e => { query = e.target.value.trim(); renderList(); });
   $$(".pl-nav [data-view]").forEach(b => b.addEventListener("click", () => { setView(b.dataset.view); closeSide(); }));
-  $("#pl-side-open").addEventListener("click", openSide);
-  $("#pl-side-close").addEventListener("click", closeSide);
-  scrim.addEventListener("click", closeSide);
+  $("#pl-side-open").addEventListener("click", () => openSide());
+  // Botón «ir al final» cuando se sube en una conversación larga
+  { const sc = $("#pl-scroll"), tb = $("#pl-tobottom");
+    sc.addEventListener("scroll", () => { tb.hidden = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 280; }, { passive: true });
+    tb.addEventListener("click", () => sc.scrollTo({ top: sc.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); }
+  // Atajo: Ctrl/Cmd + Shift + O = conversación nueva (como en ChatGPT)
+  document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); $("#pl-new").click(); } });
+  $("#pl-side-close").addEventListener("click", () => { closeSide(true); $("#pl-side-open").focus({ preventScroll: true }); });
+  scrim.addEventListener("click", () => closeSide(true));
   $("#pl-plans-open").addEventListener("click", openPlans);
-  $("#pl-plan").addEventListener("click", e => { if (e.target.closest("[data-act=plans]")) openPlans(); });
+  $("#pl-plan").addEventListener("click", e => { if (e.target.closest("[data-act=plans]")) { closeSide(); openPlans(); } if (e.target.closest("[data-open-cabina]")) { closeSide(); openPanel("cabina"); } });
   $("#pl-canvas-close").addEventListener("click", closePreview);
   $$(".pl-seg [data-size]").forEach(b => b.addEventListener("click", () => { $$(".pl-seg [data-size]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); $("#pl-canvas").classList.toggle("is-mobile", b.dataset.size === "mobile"); }));
   $("#pl-canvas-dl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([canvasHtml], { type: "text/html" })); a.download = "cb-pilot-diseno.html"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (side.classList.contains("is-open")) closeSide(); else if (!$("#pl-canvas").hidden && !$("#pl-plans").open) closePreview(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (isMobile() && side.classList.contains("is-open")) closeSide(true); else if (!$("#pl-canvas").hidden && !$("#pl-plans").open) closePreview(); } });
 
   async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); }
@@ -1064,6 +1113,7 @@
       case "preview": return openPreview(b.closest(".pl-code").querySelector("code").textContent);
       case "preview-last": return openPreview(lastHtml(m.content));
       case "copy": return copy(m.content, b);
+      case "speak": return speak(m.content, b);
       case "plans": return openPlans();
       case "rate": m.rating = m.rating === b.dataset.v ? null : b.dataset.v; saveChats(); return renderThread();
       case "regen":
@@ -1162,6 +1212,11 @@
   if (q) { $("#pl-input").value = q.slice(0, 2000); grow(); }
   // Cada vez que se abre la app empieza en una conversación nueva; las anteriores siguen en el menú.
   current = null; write(K.current, null);
+  // Si la app se queda abierta en segundo plano (celular, pestaña) y se vuelve después de 20 minutos, empieza en una conversación nueva.
+  let hiddenAt = 0;
+  const backToNew = () => { if (!current || running.has(current) || !chatById(current)?.messages.length) return; current = null; write(K.current, null); setView("chat"); renderList(); renderThread(); };
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 20 * 60e3) backToNew(); });
+  addEventListener("pageshow", e => { if (e.persisted) backToNew(); });
   settings.assistant = chatById(current)?.assistant || "general";
   syncPickers(); renderQuick(); renderPacks(); renderList(); renderPlan();
   setView(location.hash === "#tareas" ? "tasks" : "chat");
